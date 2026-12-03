@@ -188,6 +188,18 @@ impl Cpu6502 {
     }
 
     /// Power-on reset, as in Visual6502's `initChip()`.
+    ///
+    /// On return the chip is at the start of its first opcode fetch, the
+    /// same point on every chip: `clk0` has just fallen, SYNC is high, the
+    /// address bus holds the address read from the reset vector and that
+    /// byte is on the data bus. [`half_cycles`](Self::half_cycles) is 0.
+    ///
+    /// /RES is held low for 8 cycles and released while `clk0` is low (in
+    /// phi1); the reset sequence then takes 18 half-cycles. The 6502's
+    /// `clk0` is its clock pin and starts low, but the 2A03's on-chip
+    /// divider powers up with `clk0` high, so it is held in reset for one
+    /// more phase. Released a phase earlier, it would run the same sequence
+    /// one half-cycle ahead of the 6502.
     pub fn reset(&mut self) {
         let p = self.pins.clone();
         self.sim.reset_state();
@@ -202,6 +214,9 @@ impl Cpu6502 {
             self.sim.set_high(p.clk_in);
             self.sim.set_low(p.clk_in);
         }
+        if self.clk0() {
+            self.toggle_clock();
+        }
         self.sim.set_high(p.res);
         for _ in 0..18 {
             self.half_step();
@@ -209,15 +224,21 @@ impl Cpu6502 {
         self.half_cycles = 0;
     }
 
-    /// Advance one CPU clock phase, servicing the bus: toggle the clock
-    /// input `clock_ratio` times, then read or write memory according to the
-    /// phase `clk0` ended up in.
-    pub fn half_step(&mut self) {
+    /// Toggle the clock input `clock_ratio` times: one CPU clock phase,
+    /// without servicing the bus.
+    fn toggle_clock(&mut self) {
         let clk_in = self.pins.clk_in;
         for _ in 0..self.clock_ratio {
             let high = self.sim.is_high(clk_in);
             self.sim.set(clk_in, !high);
         }
+    }
+
+    /// Advance one CPU clock phase, servicing the bus: toggle the clock
+    /// input `clock_ratio` times, then read or write memory according to the
+    /// phase `clk0` ended up in.
+    pub fn half_step(&mut self) {
+        self.toggle_clock();
         if self.clk0() {
             self.handle_bus_write();
         } else {

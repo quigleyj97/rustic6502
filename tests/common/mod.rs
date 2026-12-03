@@ -63,9 +63,6 @@ pub struct Harness {
     cpu: Cpu6502,
     template: Sim,
     scratch: Box<[u8; 0x10000]>,
-    /// The snapshot is taken after the first setup opcode was already
-    /// fetched, so the next [`Harness::to_sync`] would find the second one.
-    fetched: bool,
 }
 
 impl Harness {
@@ -80,22 +77,17 @@ impl Harness {
         // program from the same point.
         cpu.memory[SETUP as usize] = 0xa2;
         cpu.reset();
-        // The 6502 ends reset on the falling edge of that fetch. A chip with
-        // an on-chip clock divider (the 2A03) can end a phase later, on the
-        // rising edge, with the fetch already sampled.
         assert!(
-            cpu.sync() && cpu.address_bus() == SETUP,
-            "reset did not end fetching the setup program: {}",
+            !cpu.clk0() && cpu.sync() && cpu.address_bus() == SETUP,
+            "reset did not end on the falling edge fetching the setup program: {}",
             cpu.status()
         );
-        let fetched = cpu.clk0();
         let template = cpu.sim.clone();
         let scratch = Box::new(*cpu.memory);
         Harness {
             cpu,
             template,
             scratch,
-            fetched,
         }
     }
 
@@ -123,7 +115,7 @@ impl Harness {
         std::mem::swap(&mut cpu.memory, &mut self.scratch);
         // The first fetch must be the setup program's first opcode, and the
         // JMP is its ninth instruction; bail out rather than spin if not.
-        let first = if self.fetched { SETUP } else { self.to_sync() };
+        let first = self.to_sync();
         assert_eq!(first, SETUP, "first fetch after snapshot is not the setup program");
         let mut fetches = vec![first];
         while *fetches.last().unwrap() != SETUP_JMP {

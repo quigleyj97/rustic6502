@@ -56,8 +56,11 @@ Verilog identifiers (like `#(A+B)0`) are written as escaped identifiers
 (`\#(A+B)0`). `--trace-format table` writes a `# half_cycle name...`
 header, then one line per half-cycle with the half-cycle number and a `0`
 or `1` for each node, which is easy to `$fscanf` from a testbench. The first
-sample (half-cycle 0) is the state right after reset. Each sample is taken
-after the clock edge and the bus have settled.
+sample (half-cycle 0) is the state right after reset: the start of the first
+opcode fetch, with `clk0` just fallen, SYNC high and the address from the
+reset vector on the address bus. This is the same point on every chip, so
+traces of different netlists (the 6502 and the 2A03, say) line up. Each
+sample is taken after the clock edge and the bus have settled.
 
 From Rust, use `Probe::resolve` and `NodeTracer` (in `src/trace.rs`), and
 call `NodeTracer::sample` after each `Cpu6502::half_step`.

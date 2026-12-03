@@ -109,6 +109,40 @@ fn irq_respects_i_flag() {
     assert_eq!(cpu.memory[0x31], 1);
 }
 
+/// `reset()` ends at the same point on every chip, the falling edge that
+/// starts the first opcode fetch, so traces from different netlists line up
+/// from half-cycle 0. The 2A03's clock divider powers up in the opposite
+/// phase to the 6502's clock pin, which used to leave it a half-cycle ahead.
+#[test]
+fn reset_ends_at_first_fetch_on_every_chip() {
+    let ricoh = Netlist::from_native(include_str!("../netlists/ricoh_2a03.netlist")).unwrap();
+    // NOP; NOP; JMP $C000
+    let bus_trace = |nl: &Netlist| {
+        let mut cpu = Cpu6502::new(nl).unwrap();
+        cpu.load(0xc000, &[0xea, 0xea, 0x4c, 0x00, 0xc0]);
+        cpu.load(0xfffc, &[0x00, 0xc0]);
+        cpu.reset();
+        assert!(
+            cpu.half_cycles == 0
+                && !cpu.clk0()
+                && cpu.sync()
+                && cpu.address_bus() == 0xc000
+                && cpu.data_bus() == 0xea,
+            "{} did not end reset fetching $C000: {}",
+            nl.chip,
+            cpu.status()
+        );
+        let mut trace = Vec::new();
+        for _ in 0..24 {
+            let s = cpu.status();
+            trace.push((s.half_cycle, s.clk0, s.ab, s.db, s.rw, s.sync));
+            cpu.half_step();
+        }
+        trace
+    };
+    assert_eq!(bus_trace(&builtin_netlist()), bus_trace(&ricoh));
+}
+
 #[test]
 fn native_round_trip_is_lossless() {
     let nl = builtin_netlist();
