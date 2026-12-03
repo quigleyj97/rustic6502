@@ -65,6 +65,54 @@ sample is taken after the clock edge and the bus have settled.
 From Rust, use `Probe::resolve` and `NodeTracer` (in `src/trace.rs`), and
 call `NodeTracer::sample` after each `Cpu6502::half_step`.
 
+### Driving input pins
+
+`--stimulus FILE` drives the input pins (`res`, `irq`, `nmi`, `rdy` and
+`so`) from a Value Change Dump. It uses the same conventions as the
+`--trace-node` output, so a trace of the input pins plays back as a
+stimulus, and the same file can drive an HDL testbench:
+
+- One time unit is one half-cycle, and `#0` is the state right after reset
+  (see above). `$timescale` is ignored.
+- Values are pin levels, so `0` asserts /RES, /IRQ and /NMI.
+- A change at `#T` is made once half-cycle T has settled (its clock edge and
+  bus access are done) and before it is traced, so a trace shows it at `#T`.
+  The next clock edge is the first one with the new level.
+- Signals are matched to pins by name, ignoring `$scope`. Any other name the
+  netlist gives a pin's node works too.
+
+This pulses /IRQ for 20 half-cycles (10 cycles) starting at half-cycle 100,
+then holds /RES low from 200 to 216. Released at an even half-cycle, /RES
+restarts the program 18 half-cycles later, the same as at power-on:
+
+```text
+$scope module tb $end
+$var wire 1 ! irq $end
+$var wire 1 " res $end
+$upscope $end
+$enddefinitions $end
+#100
+0!
+#120
+1!
+#200
+0"
+#216
+1"
+```
+
+Only a strict subset of VCD is accepted, and anything outside it is an
+error rather than being skipped: every `$var` must be a 1-bit input pin with
+no bit-select, every value `0` or `1` (no `x` or `z`), and time must not go
+backwards. With `--stop-on-trap`, a `JMP *` loop doesn't stop the run while
+the stimulus still has changes to make, because the program may be waiting
+for an interrupt.
+
+From Rust, use `Stimulus::parse_vcd` (in `src/stimulus.rs`) and call
+`Stimulus::apply` after `Cpu6502::reset` and after each
+`Cpu6502::half_step`. `Cpu6502::set_input` and `set_res` drive the pins
+directly.
+
 ### Tests
 
 This includes a few unit tests, which can be run with:

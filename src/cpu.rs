@@ -105,6 +105,58 @@ impl Pins {
     }
 }
 
+/// An input pin that can be driven while the chip runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum InputPin {
+    /// /RES (active low).
+    Res,
+    /// /IRQ (active low).
+    Irq,
+    /// /NMI (active low).
+    Nmi,
+    Rdy,
+    So,
+}
+
+impl InputPin {
+    pub const ALL: [InputPin; 5] = [Self::Res, Self::Irq, Self::Nmi, Self::Rdy, Self::So];
+
+    /// The pin's canonical name, as in the Visual6502 netlist: `res`,
+    /// `irq`, `nmi`, `rdy` or `so`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Res => "res",
+            Self::Irq => "irq",
+            Self::Nmi => "nmi",
+            Self::Rdy => "rdy",
+            Self::So => "so",
+        }
+    }
+
+    /// The node this pin drives.
+    pub fn node(self, pins: &Pins) -> NodeId {
+        match self {
+            Self::Res => pins.res,
+            Self::Irq => pins.irq,
+            Self::Nmi => pins.nmi,
+            Self::Rdy => pins.rdy,
+            Self::So => pins.so,
+        }
+    }
+
+    /// The pin called `name`: either its canonical [`name`](Self::name) or
+    /// any name `nl` gives the pin's node, such as `reset` or an alias.
+    pub fn resolve(nl: &Netlist, pins: &Pins, name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|p| p.name() == name)
+            .or_else(|| {
+                let node = nl.node(name)?;
+                Self::ALL.into_iter().find(|p| p.node(pins) == node)
+            })
+    }
+}
+
 /// A snapshot of the bus and register state, for tracing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Status {
@@ -304,6 +356,19 @@ impl Cpu6502 {
         self.sim.is_high(self.pins.clk0)
     }
 
+    /// Drive an input pin to a level. /RES, /IRQ and /NMI are active low,
+    /// so `high: false` asserts them.
+    pub fn set_input(&mut self, pin: InputPin, high: bool) {
+        self.sim.set(pin.node(&self.pins), high);
+    }
+
+    /// Assert or release /RES. Releasing it while `clk0` is low (at an even
+    /// [`half_cycles`](Self::half_cycles)) restarts the chip with the same
+    /// timing as [`reset`](Self::reset): the first opcode fetch begins 18
+    /// half-cycles later. Hold it for at least two cycles.
+    pub fn set_res(&mut self, asserted: bool) {
+        self.sim.set(self.pins.res, !asserted);
+    }
     pub fn set_irq(&mut self, asserted: bool) {
         self.sim.set(self.pins.irq, !asserted);
     }

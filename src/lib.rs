@@ -6,15 +6,19 @@
 //! * [`cpu`] clocks a 6502-compatible netlist against 64 KiB of memory.
 //! * [`trace`] records chosen nodes over time (VCD or a plain table), to
 //!   check another implementation of the chip against this one.
+//! * [`stimulus`] drives the input pins from a VCD, so both
+//!   implementations can be given the same inputs.
 
 pub mod cpu;
 pub mod netlist;
 pub mod sim;
+pub mod stimulus;
 pub mod trace;
 
-pub use cpu::{Cpu6502, Status};
+pub use cpu::{Cpu6502, InputPin, Status};
 pub use netlist::Netlist;
 pub use sim::Sim;
+pub use stimulus::Stimulus;
 pub use trace::{NodeTracer, Probe, TraceFormat};
 
 /// The netlist compiled into this binary, in native format: the NMOS 6502

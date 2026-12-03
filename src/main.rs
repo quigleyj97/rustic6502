@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use clap::{Parser, Subcommand};
 use rustic6502::netlist::{Netlist, Visual6502Options, glob_match};
-use rustic6502::{Cpu6502, NodeTracer, Probe, TraceFormat};
+use rustic6502::{Cpu6502, InputPin, NodeTracer, Probe, Stimulus, TraceFormat};
 
 #[derive(Parser)]
 #[command(
@@ -103,10 +103,19 @@ struct RunArgs {
     /// Node trace format: `vcd` (Value Change Dump) or `table`.
     #[arg(long, default_value = "vcd", requires = "trace_node")]
     trace_format: TraceFormat,
+    /// Drive the input pins (res, irq, nmi, rdy, so) from a Value Change
+    /// Dump, with the same timing as the --trace-node VCD: times are
+    /// half-cycles after reset and values are pin levels, so 0 asserts /RES,
+    /// /IRQ and /NMI. A change at time T is made once half-cycle T has
+    /// settled, before it is traced.
+    #[arg(long, value_name = "FILE")]
+    stimulus: Option<PathBuf>,
     /// Stop when an opcode is fetched from this address (hex).
     #[arg(long, value_parser = parse_hex16)]
     stop_pc: Vec<u16>,
-    /// Stop when the program jumps or branches to itself.
+    /// Stop when the program jumps or branches to itself. While a --stimulus
+    /// still has changes to make, such a loop may be waiting for one (an
+    /// interrupt, say), so it only counts once they are all made.
     #[arg(long)]
     stop_on_trap: bool,
     /// Bytes written to this address (hex) are printed to stdout.
@@ -292,7 +301,21 @@ fn run(args: RunArgs) -> Result<bool, String> {
     };
     let trace_err = |e: std::io::Error| format!("node trace: {e}");
 
+    let mut stimulus = match &args.stimulus {
+        None => None,
+        Some(path) => {
+            let text =
+                std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let s = Stimulus::parse_vcd(&text, |name| InputPin::resolve(&nl, &cpu.pins, name))
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            Some(s)
+        }
+    };
+
     cpu.reset();
+    if let Some(s) = stimulus.as_mut() {
+        s.apply(&mut cpu);
+    }
     if let Some(t) = tracer.as_mut() {
         t.sample(&cpu.sim, cpu.half_cycles).map_err(trace_err)?;
     }
@@ -302,6 +325,9 @@ fn run(args: RunArgs) -> Result<bool, String> {
     let max_half = args.cycles.saturating_mul(2);
     while cpu.half_cycles < max_half {
         cpu.half_step();
+        if let Some(s) = stimulus.as_mut() {
+            s.apply(&mut cpu);
+        }
         if let Some(t) = tracer.as_mut() {
             t.sample(&cpu.sim, cpu.half_cycles).map_err(trace_err)?;
         }
@@ -337,6 +363,7 @@ fn run(args: RunArgs) -> Result<bool, String> {
                 if let Some((prev, at)) = last_fetch
                     && prev == pc
                     && cpu.half_cycles - at <= 8
+                    && stimulus.as_ref().is_none_or(Stimulus::is_done)
                 {
                     stopped_at = Some(pc);
                     break;
