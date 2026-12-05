@@ -8,6 +8,11 @@
 rustic6502 convert path/to/visual6502 -o netlists/6502.netlist
 ```
 
+Both netlists here are compiled into the library and binary, as
+`BUILTIN_NETLISTS` in `src/lib.rs`. A new file in this directory is
+published with the crate, but it is only compiled in once it has an entry in
+that table.
+
 ## The netlist format
 
 `.netlist` files use a small, line-oriented text format. It holds only what

@@ -27,6 +27,22 @@ The full address bus, from $0000-$FFFF, is covered by a virtual RAM block.
 Exortibantly luxurious by the standards of the time, but these days you can
 run the simulator on consumer devices with 750 thousand times more memory :)
 
+### Built-in netlists
+
+The netlists in `netlists/` are compiled into the binary, so it runs without
+any data files (after `cargo install`, say). The NMOS 6502 is the default.
+To list them, and to pick one by name with `--netlist` on `run`, `info` or
+`nodes`:
+
+```sh
+./target/release/rustic6502 netlists
+./target/release/rustic6502 info --netlist 2a03
+```
+
+`--netlist` also takes a path to a `.netlist` file or a Visual6502 data
+directory. A path that exists wins over a built-in name, so `--netlist 6502`
+loads `./6502` instead of the built-in 6502 if there is one.
+
 ### Tracing nodes
 
 You can record any of the netlist's nodes every half-cycle, for example to

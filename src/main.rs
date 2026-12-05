@@ -1,5 +1,5 @@
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -48,11 +48,17 @@ enum Cmd {
     },
     /// Print statistics about a netlist.
     Info {
+        /// Netlist to load: a built-in name (see `rustic6502 netlists`), a
+        /// native .netlist file or a Visual6502 data directory. A path that
+        /// exists wins over a built-in name. Defaults to the built-in 6502.
         #[arg(long)]
         netlist: Option<String>,
     },
     /// List the named nodes of a netlist, one `name node` pair per line.
     Nodes {
+        /// Netlist to load: a built-in name (see `rustic6502 netlists`), a
+        /// native .netlist file or a Visual6502 data directory. A path that
+        /// exists wins over a built-in name. Defaults to the built-in 6502.
         #[arg(long)]
         netlist: Option<String>,
         /// Group by node instead: `node name1 name2 ...` per line, in node
@@ -62,12 +68,16 @@ enum Cmd {
         /// Only list names matching these patterns (`*` and `?` wildcards).
         patterns: Vec<String>,
     },
+    /// List the netlists built into the binary, which `--netlist` accepts
+    /// by name.
+    Netlists,
 }
 
 #[derive(clap::Args)]
 struct RunArgs {
-    /// Netlist to simulate: a native .netlist file or a Visual6502 data
-    /// directory. Defaults to the netlist built into the binary.
+    /// Netlist to simulate: a built-in name (see `rustic6502 netlists`), a
+    /// native .netlist file or a Visual6502 data directory. A path that
+    /// exists wins over a built-in name. Defaults to the built-in 6502.
     #[arg(long)]
     netlist: Option<String>,
     /// Clock input toggles per CPU half-cycle, overriding the netlist's
@@ -144,10 +154,28 @@ fn split_addr(s: &str) -> Result<(u16, &str), String> {
     Ok((parse_hex16(a)?, rest))
 }
 
-fn load_netlist(path: Option<&str>) -> Result<Netlist, String> {
-    match path {
-        None => Ok(rustic6502::builtin_netlist()),
-        Some(p) => Netlist::load(p).map_err(|e| e.to_string()),
+/// Load `--netlist`: a path if one exists, else a built-in by name, else the
+/// default built-in when the option is absent.
+fn load_netlist(arg: Option<&str>) -> Result<Netlist, String> {
+    let Some(arg) = arg else {
+        return Ok(rustic6502::builtin_netlist());
+    };
+    if Path::new(arg).exists() {
+        return Netlist::load(arg).map_err(|e| e.to_string());
+    }
+    match rustic6502::find_builtin_netlist(arg) {
+        Some(b) => Ok(b.parse()),
+        None => {
+            let names: Vec<&str> = rustic6502::BUILTIN_NETLISTS
+                .iter()
+                .map(|b| b.name)
+                .collect();
+            Err(format!(
+                "{arg}: no such file or directory, and no built-in netlist by that name \
+                 (built-in: {})",
+                names.join(", ")
+            ))
+        }
     }
 }
 
@@ -226,6 +254,15 @@ fn main() -> ExitCode {
             }
             true
         }),
+        Cmd::Netlists => {
+            let builtins = rustic6502::BUILTIN_NETLISTS;
+            let width = builtins.iter().map(|b| b.name.len()).max().unwrap_or(0);
+            for (i, b) in builtins.iter().enumerate() {
+                let default = if i == 0 { " (default)" } else { "" };
+                println!("{:width$}  {}{default}", b.name, b.description);
+            }
+            Ok(true)
+        }
     };
     match res {
         Ok(true) => ExitCode::SUCCESS,
